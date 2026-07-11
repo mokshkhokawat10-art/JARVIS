@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>J.A.R.V.I.S</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/jarvis.css" />
+</head>
+<body>
+
+<!-- ████ BOOT SEQUENCE ████ -->
+<div id="boot">
+  <div class="boot-ring"></div>
+  <pre id="boot-log"></pre>
+</div>
+
+<!-- ████ AMBIENT LAYERS ████ -->
+<canvas id="particles"></canvas>
+<div class="scanlines" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<!-- ████ TOP STATUS BAR ████ -->
+<header class="hud-top">
+  <div class="hud-cell">
+    <span class="label">SYSTEM</span>
+    <span id="sys-name" class="value">J.A.R.V.I.S</span>
+  </div>
+  <div class="hud-cell">
+    <span class="label">AI CORE</span>
+    <span id="ai-mode" class="value dim">BOOTING…</span>
+  </div>
+  <div class="hud-cell center">
+    <span id="clock" class="clock">00:00:00</span>
+    <span id="date" class="label"></span>
+  </div>
+  <div class="hud-cell">
+    <span class="label">MOOD</span>
+    <span id="mood" class="value">CALM</span>
+  </div>
+  <div class="hud-cell right">
+    <span class="label">VOICE</span>
+    <span id="voice-state" class="value dim">STANDBY</span>
+  </div>
+</header>
+
+<!-- ████ MAIN GRID ████ -->
+<main class="hud-grid">
+
+  <!-- LEFT: TELEMETRY -->
+  <aside class="panel telemetry">
+    <h2 class="panel-title">// SYSTEM TELEMETRY</h2>
+
+    <div class="gauge" data-key="cpu">
+      <div class="gauge-head"><span>CPU</span><span class="gauge-val" id="g-cpu">--%</span></div>
+      <div class="gauge-bar"><div class="gauge-fill" id="f-cpu"></div></div>
+    </div>
+    <div class="gauge" data-key="ram">
+      <div class="gauge-head"><span>MEMORY</span><span class="gauge-val" id="g-ram">--%</span></div>
+      <div class="gauge-bar"><div class="gauge-fill" id="f-ram"></div></div>
+      <div class="gauge-sub" id="s-ram"></div>
+    </div>
+    <div class="gauge" data-key="disk">
+      <div class="gauge-head"><span>STORAGE</span><span class="gauge-val" id="g-disk">--%</span></div>
+      <div class="gauge-bar"><div class="gauge-fill" id="f-disk"></div></div>
+    </div>
+    <div class="gauge" data-key="gpu" id="gpu-row" hidden>
+      <div class="gauge-head"><span>GPU</span><span class="gauge-val" id="g-gpu">--%</span></div>
+      <div class="gauge-bar"><div class="gauge-fill" id="f-gpu"></div></div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><span class="label">NET ↓</span><span id="net-down" class="mono">0 KB/s</span></div>
+      <div class="stat"><span class="label">NET ↑</span><span id="net-up" class="mono">0 KB/s</span></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><span class="label">UPTIME</span><span id="uptime" class="mono">--</span></div>
+      <div class="stat"><span class="label">PROC</span><span id="procs" class="mono">--</span></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><span class="label">BATTERY</span><span id="battery" class="mono">--</span></div>
+      <div class="stat"><span class="label">TEMP</span><span id="temp" class="mono">--</span></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat wide"><span class="label">LINK</span><span id="internet" class="mono">CHECKING…</span></div>
+    </div>
+
+    <h2 class="panel-title gap">// QUICK COMMANDS</h2>
+    <div class="chips">
+      <button class="chip" data-cmd="system status">DIAGNOSTICS</button>
+      <button class="chip" data-cmd="take a screenshot">SCREENSHOT</button>
+      <button class="chip" data-cmd="open youtube">YOUTUBE</button>
+      <button class="chip" data-cmd="what do you remember">MEMORY</button>
+      <button class="chip" data-cmd="tell me a joke">JOKE</button>
+    </div>
+  </aside>
+
+  <!-- CENTER: THE ORB -->
+  <section class="core">
+    <canvas id="orb" width="520" height="520" aria-label="JARVIS core"></canvas>
+    <canvas id="waveform" width="520" height="90" aria-hidden="true"></canvas>
+    <div id="core-caption" class="core-caption">INITIALIZING</div>
+  </section>
+
+  <!-- RIGHT: CONVERSATION -->
+  <aside class="panel chatside">
+    <h2 class="panel-title">// CONVERSATION LOG</h2>
+    <div id="chat" class="chat" aria-live="polite"></div>
+  </aside>
+</main>
+
+<!-- ████ INPUT BAR ████ -->
+<footer class="hud-bottom">
+  <div class="corner tl"></div><div class="corner tr"></div>
+  <button id="mic-btn" class="mic" title="Toggle voice (Ctrl+J)">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="19" x2="12" y2="22"/>
+    </svg>
+  </button>
+  <input id="input" type="text" autocomplete="off" spellcheck="false"
+         placeholder='Type a command, or say "Jarvis…"  ·  Ctrl+J toggles voice  ·  Esc stops speech' />
+  <button id="send-btn" class="send" title="Send (Enter)">TRANSMIT</button>
+</footer>
+
+<script src="/static/js/orb.js"></script>
+<script src="/static/js/voice.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
