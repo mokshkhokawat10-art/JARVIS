@@ -11,11 +11,12 @@ import asyncio
 import json
 import random
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from backend import commands
+from backend.auth import authenticate_ws, require_token
 from backend.brain import brain
 from backend.memory import memory
 from backend.personality import STARTUP_LINES, format_line
@@ -24,6 +25,22 @@ from backend.system_monitor import get_stats
 from config.settings import settings
 
 app = FastAPI(title="J.A.R.V.I.S", version="2.0")
+
+# Clients currently connected to /ws — lets background features (e.g. a
+# future reminder scheduler) push a message outside any request/response
+# turn. Populated/removed around each connection's lifetime below.
+CLIENTS: set[WebSocket] = set()
+
+
+async def broadcast(payload: dict) -> None:
+    dead = []
+    for client in CLIENTS:
+        try:
+            await client.send_json(payload)
+        except Exception:
+            dead.append(client)
+    for client in dead:
+        CLIENTS.discard(client)
 
 
 @app.get("/api/health")
@@ -38,7 +55,7 @@ def health() -> dict:
 
 
 @app.post("/api/plugins/reload")
-def reload_plugins() -> dict:
+def reload_plugins(_: None = Depends(require_token)) -> dict:
     names = plugins.reload()
     return {"ok": True, "plugins": names, "errors": plugins.errors}
 
@@ -46,16 +63,19 @@ def reload_plugins() -> dict:
 @app.websocket("/ws")
 async def ws_chat(ws: WebSocket) -> None:
     await ws.accept()
-    await ws.send_json({
-        "type": "config",
-        "name": settings.name,
-        "user": settings.user,
-        "wake_words": settings.wake_words,
-        "online": settings.online,
-        "model": settings.model if settings.online else "offline fallback",
-        "greeting": format_line(random.choice(STARTUP_LINES)),
-    })
+    if not await authenticate_ws(ws):
+        return
+    CLIENTS.add(ws)
     try:
+        await ws.send_json({
+            "type": "config",
+            "name": settings.name,
+            "user": settings.user,
+            "wake_words": settings.wake_words,
+            "online": settings.online,
+            "model": settings.model if settings.online else "offline fallback",
+            "greeting": format_line(random.choice(STARTUP_LINES)),
+        })
         while True:
             raw = await ws.receive_text()
             try:
@@ -103,11 +123,15 @@ async def ws_chat(ws: WebSocket) -> None:
             })
     except WebSocketDisconnect:
         pass
+    finally:
+        CLIENTS.discard(ws)
 
 
 @app.websocket("/telemetry")
 async def ws_telemetry(ws: WebSocket) -> None:
     await ws.accept()
+    if not await authenticate_ws(ws):
+        return
     try:
         while True:
             await ws.send_json({"type": "stats", **get_stats()})

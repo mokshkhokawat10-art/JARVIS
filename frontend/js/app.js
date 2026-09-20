@@ -24,6 +24,26 @@
     micOn: false, vmOpen: false, speakReplies: true, booted: false,
   };
 
+  /* ── pairing token ──────────────────────────────────── */
+  // JARVIS prints a link with ?token=... on startup. First visit stores
+  // it (localStorage is the one deliberate exception to "no client
+  // persistence" here — it's an opaque pairing secret, not app data) and
+  // strips it from the address bar so it doesn't linger in history.
+  const TOKEN_KEY = 'jarvis_token';
+  function resolveToken() {
+    const params = new URLSearchParams(location.search);
+    const fromUrl = params.get('token');
+    if (fromUrl) {
+      try { localStorage.setItem(TOKEN_KEY, fromUrl); } catch (_) {}
+      params.delete('token');
+      const rest = params.toString();
+      history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      return fromUrl;
+    }
+    try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; }
+  }
+  const authToken = resolveToken();
+
   /* ── tiny synth SFX (no audio assets needed) ────────── */
   const sfx = (() => {
     let ctx = null;
@@ -119,8 +139,12 @@
 
   function connectChat() {
     ws = new WebSocket(wsUrl('/ws'));
-    ws.onopen = () => chip(els.chipNet, 'on');
-    ws.onclose = () => { chip(els.chipNet, 'err'); setTimeout(connectChat, 2000); };
+    ws.onopen = () => { chip(els.chipNet, 'on'); ws.send(JSON.stringify({ token: authToken })); };
+    ws.onclose = (e) => {
+      chip(els.chipNet, 'err');
+      if (e.code === 4401) toast('PAIRING REQUIRED — reopen the link JARVIS printed on startup');
+      setTimeout(connectChat, 2000);
+    };
     ws.onerror = () => { try { ws.close(); } catch (_) {} };
     ws.onmessage = (e) => { try { handleMsg(JSON.parse(e.data)); } catch (_) {} };
   }
@@ -254,6 +278,7 @@
 
   function connectTelemetry() {
     const t = new WebSocket(wsUrl('/telemetry'));
+    t.onopen = () => t.send(JSON.stringify({ token: authToken }));
     t.onmessage = (e) => { try { renderTelemetry(JSON.parse(e.data)); } catch (_) {} };
     t.onclose = () => setTimeout(connectTelemetry, 3000);
     t.onerror = () => { try { t.close(); } catch (_) {} };

@@ -41,23 +41,39 @@ def main() -> None:
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
 
-    url = f"http://{'localhost' if args.host == '0.0.0.0' else args.host}:{args.port}"
+    tls_ready = settings.tls_enabled and settings.cert_path.exists() and settings.key_path.exists()
+    scheme = "https" if tls_ready else "http"
+    local_host = "localhost" if args.host == "0.0.0.0" else args.host
+    local_url = f"{scheme}://{local_host}:{args.port}/?token={settings.auth_token}"
+    lan_url = f"{scheme}://{settings.lan_ip}:{args.port}/?token={settings.auth_token}"
+
     print(r"""
      ██╗ █████╗ ██████╗ ██╗   ██╗██╗███████╗
      ██║██╔══██╗██╔══██╗██║   ██║██║██╔════╝
      ██║███████║██████╔╝██║   ██║██║███████╗
 ██   ██║██╔══██║██╔══██╗╚██╗ ██╔╝██║╚════██║
 ╚█████╔╝██║  ██║██║  ██║ ╚████╔╝ ██║███████║
- ╚════╝ ╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝  ╚═╝╚══════╝ 
+ ╚════╝ ╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝  ╚═╝╚══════╝
     """)
-    print(f"  Interface  →  {url}")
-    print(f"  AI mode    →  {'ONLINE (Claude API)' if settings.anthropic_api_key else 'OFFLINE (local fallback)'}")
+    print(f"  Interface   →  {local_url}")
+    if args.host == "0.0.0.0":
+        print(f"  On your LAN →  {lan_url}   (e.g. from your phone)")
+    print(f"  AI mode     →  {'ONLINE (Claude API)' if settings.anthropic_api_key else 'OFFLINE (local fallback)'}")
+    if not tls_ready and settings.tls_enabled:
+        print("  [warn] TLS certificate unavailable — running over plain HTTP;")
+        print("         voice input will only work from this machine (localhost).")
+    elif tls_ready:
+        print("  Each new device will show a one-time \"not secure\" warning for the")
+        print("  self-signed certificate — click through it, then it works normally.")
     print("  Press Ctrl+C to shut down.\n")
 
     if not args.no_browser:
-        threading.Thread(target=open_browser, args=(url,), daemon=True).start()
+        threading.Thread(target=open_browser, args=(local_url,), daemon=True).start()
 
-    uvicorn.run("backend.server:app", host=args.host, port=args.port, log_level="warning")
+    ssl_kwargs = {}
+    if tls_ready:
+        ssl_kwargs = {"ssl_certfile": str(settings.cert_path), "ssl_keyfile": str(settings.key_path)}
+    uvicorn.run("backend.server:app", host=args.host, port=args.port, log_level="warning", **ssl_kwargs)
 
 
 if __name__ == "__main__":

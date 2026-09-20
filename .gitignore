@@ -4,3 +4,4 @@ __pycache__/
 memory/*.db*
 memory/screenshot_*.png
 .venv/
+certs/
