@@ -91,6 +91,16 @@ class Settings:
     allow_smarthome: bool = _bool(os.getenv("JARVIS_ALLOW_SMARTHOME"), False)
     allow_locks: bool = _bool(os.getenv("JARVIS_ALLOW_LOCKS"), False)
 
+    # Email (Gmail via IMAP/SMTP app password) — read-only unless allowed
+    email_imap_host: str = os.getenv("EMAIL_IMAP_HOST", "imap.gmail.com").strip()
+    email_smtp_host: str = os.getenv("EMAIL_SMTP_HOST", "smtp.gmail.com").strip()
+    email_address: str = os.getenv("EMAIL_ADDRESS", "").strip()
+    email_app_password: str = os.getenv("EMAIL_APP_PASSWORD", "").strip()
+    email_allow_send: bool = _bool(os.getenv("EMAIL_ALLOW_SEND"), False)
+
+    # Calendar — read-only .ics feed subscription, no OAuth
+    calendar_ics_url: str = os.getenv("CALENDAR_ICS_URL", "").strip()
+
     # Security / network access
     auth_token: str = AUTH_TOKEN
     tls_enabled: bool = _bool(os.getenv("JARVIS_TLS"), True)
