@@ -171,6 +171,7 @@ img{max-width:100%}
 .dock-btn svg{width:18px;height:18px}
 .dock-btn:hover{color:var(--ice-soft);border-color:rgba(111,214,255,.35)}
 .dock-btn.mic.live{color:var(--s-listening);border-color:rgba(87,217,174,.4);animation:micPing 2s infinite}
+.dock-btn.mic.live.processing{color:var(--s-executing);border-color:rgba(149,153,239,.45);animation:ledPulse 1s infinite}
 @keyframes micPing{0%{box-shadow:0 0 0 0 rgba(87,217,174,.35)}70%{box-shadow:0 0 0 10px rgba(87,217,174,0)}100%{box-shadow:0 0 0 0 rgba(87,217,174,0)}}
 .dock-btn.mic.blocked{color:var(--s-error);border-color:rgba(240,102,90,.4)}
 .input-wrap{

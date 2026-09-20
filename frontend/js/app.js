@@ -95,9 +95,21 @@
     orb.setState(s); vmOrb.setState(s);
     els.stateLabel.textContent = STATE_LABELS[s] || 'STANDBY';
     els.vmState.textContent = els.stateLabel.textContent;
+    // The mic button gets its own OFF/LISTENING/PROCESSING read: "live"
+    // (from onMicState) means the stream is open; "processing" layers on
+    // top of that while JARVIS is thinking/executing, so the button
+    // itself — not just the reactor — shows that a request is in flight.
+    if (state.micOn) {
+      els.micBtn.classList.toggle('processing', s === 'thinking' || s === 'executing');
+    }
   }
 
-  // success/error are momentary — flash, then settle back.
+  // success/error are momentary — flash, then settle back. Only used
+  // when nothing is about to be spoken: if shouldSpeak() is true,
+  // voice.speak()'s onSpeakStart/onSpeakEnd fully own the state
+  // transition (thinking/executing -> speaking -> idle/listening), so a
+  // pulse here would otherwise race that and yank the reactor back to
+  // idle while JARVIS is still mid-sentence.
   let pulseTimer = null;
   function pulseOutcome(ok) {
     setUIState(ok ? 'success' : 'error');
@@ -150,10 +162,13 @@
   };
   voice.onMicState = (s) => {
     els.micBtn.classList.toggle('live', s === 'live');
-    els.micBtn.classList.toggle('blocked', s === 'blocked');
-    chip(els.chipMic, s === 'live' ? 'on' : s === 'blocked' ? 'err' : 'off');
+    els.micBtn.classList.toggle('blocked', s === 'blocked' || s === 'no-device');
+    if (s !== 'live') els.micBtn.classList.remove('processing');
+    chip(els.chipMic, s === 'live' ? 'on' : (s === 'blocked' || s === 'no-device') ? 'err' : 'off');
     if (s === 'blocked') toast('MICROPHONE BLOCKED — allow it in the address-bar site settings');
+    if (s === 'no-device') toast('NO MICROPHONE FOUND — connect one and try again');
     if (s === 'unsupported') toast('VOICE NEEDS CHROME OR EDGE — typing still works');
+    if (s !== 'live') state.micOn = false;
     setHint();
   };
 
@@ -232,24 +247,28 @@
       }
       case 'done': {
         const acted = m.source === 'plugin' || m.source === 'command';
+        const willSpeak = shouldSpeak();
         if (streamEl) {
           streamEl.classList.remove('streaming');
           if (!streamText) streamBody.textContent = m.text;
           const tagEl = streamEl.querySelector('.tag');
           if (tagEl) tagEl.textContent = tagFor(m.source);
-          if (shouldSpeak()) voice.endStream();
+          if (willSpeak) voice.endStream();
           streamEl = null; streamBody = null;
         } else {
           addMsg('ai', m.text, tagFor(m.source), false, false, acted ? !looksLikeFailure(m.text) : null);
           if (state.vmOpen) els.vmReply.textContent = m.text;
-          if (shouldSpeak()) voice.speak(m.text);
+          if (willSpeak) voice.speak(m.text);
         }
-        if (acted) {
-          pulseOutcome(!looksLikeFailure(m.text));
-          refreshAllPanels();
-        } else if (!shouldSpeak()) {
-          setUIState(state.vmOpen ? 'listening' : 'idle');
+        // If we're about to speak the reply, voice.speak()'s
+        // onSpeakStart/onSpeakEnd own the state transition end to end —
+        // pulsing success/error here too would race it and snap the
+        // reactor back to idle while JARVIS is still mid-sentence.
+        if (!willSpeak) {
+          if (acted) pulseOutcome(!looksLikeFailure(m.text));
+          else setUIState(state.vmOpen ? 'listening' : 'idle');
         }
+        if (acted) refreshAllPanels();
         sfx.done();
         scrollLog();
         break;
@@ -257,7 +276,7 @@
       case 'error': {
         addMsg('ai', m.text || 'Subsystem error.', 'SYS');
         sfx.err();
-        pulseOutcome(false);
+        if (!shouldSpeak()) pulseOutcome(false);
         break;
       }
       case 'notify': {

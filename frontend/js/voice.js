@@ -59,17 +59,34 @@
 
     /* ── microphone / recognition ──────────────────────── */
     async enable() {
-      if (!this.supported) { this._mic('unsupported'); return false; }
+      // Re-entrancy guard: a rapid double-click (or a click landing while
+      // the native permission prompt is still pending) must not spin up a
+      // second getUserMedia stream / SpeechRecognition instance.
+      if (this.enabled) return true;
+      if (this._enabling) return this._enabling;
+      this._enabling = (async () => {
+        if (!this.supported) { this._mic('unsupported'); return false; }
+        try {
+          await this._startMeter();
+        } catch (err) {
+          // NotFoundError/OverconstrainedError: no microphone hardware at
+          // all — a different situation from the user declining the
+          // permission prompt (NotAllowedError/SecurityError), so it gets
+          // its own state and message rather than a misleading "blocked".
+          const noDevice = err && (err.name === 'NotFoundError' || err.name === 'OverconstrainedError');
+          this._mic(noDevice ? 'no-device' : 'blocked');
+          return false;
+        }
+        this.enabled = true;
+        this._startRecognition();
+        this._mic('live');
+        return true;
+      })();
       try {
-        await this._startMeter();
-      } catch (err) {
-        this._mic('blocked');
-        return false;
+        return await this._enabling;
+      } finally {
+        this._enabling = null;
       }
-      this.enabled = true;
-      this._startRecognition();
-      this._mic('live');
-      return true;
     }
 
     disable() {
@@ -110,7 +127,15 @@
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           this.enabled = false;
           this._mic('blocked');
+        } else if (e.error === 'audio-capture') {
+          // Recognition itself found no capturable audio device — the mic
+          // was likely unplugged or disabled after we started listening.
+          this.enabled = false;
+          this._stopMeter();
+          this._mic('no-device');
         }
+        // Other transient errors ('network', 'no-speech', 'aborted') are
+        // expected in normal use and handled by onend's quiet rearm below.
       };
       rec.onend = () => {
         // Chrome halts recognition after silence — quietly rearm.
@@ -206,6 +231,17 @@
     async _startMeter() {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      // The OS/browser can end the track on its own (device unplugged,
+      // revoked in the OS privacy panel, another app took exclusive
+      // access) without ever calling our disable() — without this we'd
+      // sit there silently "listening" with a dead stream.
+      this.stream.getAudioTracks().forEach((track) => {
+        track.addEventListener('ended', () => {
+          if (!this.enabled) return;
+          this.disable();
+          this._mic('no-device');
+        });
       });
       const AC = global.AudioContext || global.webkitAudioContext;
       this.actx = new AC();
