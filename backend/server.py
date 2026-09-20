@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from backend import commands
+from backend import commands, scheduler
 from backend.auth import authenticate_ws, require_token
 from backend.brain import brain
 from backend.logging_config import LOG_FILE
@@ -45,6 +45,11 @@ async def broadcast(payload: dict) -> None:
             dead.append(client)
     for client in dead:
         CLIENTS.discard(client)
+
+
+@app.on_event("startup")
+async def _start_background_tasks() -> None:
+    scheduler.start(broadcast)
 
 
 @app.get("/api/health")

@@ -207,6 +207,14 @@
         setUIState('idle');
         break;
       }
+      case 'notify': {
+        // An unprompted push (e.g. a reminder firing) — not a reply to
+        // anything we asked, so it never touches streamEl/streaming state.
+        addMsg('ai', m.text, m.kind === 'reminder' ? 'REMINDER' : 'NOTICE');
+        sfx.wake();
+        scrollLog();
+        break;
+      }
     }
   }
 

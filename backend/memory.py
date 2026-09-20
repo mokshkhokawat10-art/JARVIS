@@ -27,6 +27,32 @@ class Memory:
             "content TEXT NOT NULL,"
             "ts REAL NOT NULL)"
         )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS reminders ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "text TEXT NOT NULL,"
+            "due_ts REAL NOT NULL,"
+            "created_ts REAL NOT NULL,"
+            "fired INTEGER NOT NULL DEFAULT 0,"
+            "recurring TEXT)"
+        )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS notes ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "title TEXT,"
+            "body TEXT NOT NULL,"
+            "created_ts REAL NOT NULL,"
+            "updated_ts REAL NOT NULL,"
+            "tags TEXT)"
+        )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS todos ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "text TEXT NOT NULL,"
+            "done INTEGER NOT NULL DEFAULT 0,"
+            "created_ts REAL NOT NULL,"
+            "due_ts REAL)"
+        )
         self._conn.commit()
 
     # ── conversation history ─────────────────────────────
@@ -112,6 +138,134 @@ class Memory:
         hits = self.search_facts(query)[:limit]
         facts = hits if hits else self.all_facts()[-limit:]
         return "\n".join(f"- {f}" for f in facts)
+
+    # ── reminders ────────────────────────────────────────
+    def add_reminder(self, text: str, due_ts: float, recurring: str | None = None) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO reminders (text, due_ts, created_ts, fired, recurring) "
+                "VALUES (?, ?, ?, 0, ?)",
+                (text.strip(), due_ts, time.time(), recurring),
+            )
+            self._conn.commit()
+            return cur.lastrowid
+
+    def due_reminders(self, now: float | None = None) -> list[dict]:
+        """Unfired reminders whose due time has passed — what the scheduler
+        polls to decide what to fire."""
+        now = time.time() if now is None else now
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, text, due_ts, recurring FROM reminders "
+                "WHERE fired = 0 AND due_ts <= ? ORDER BY due_ts ASC",
+                (now,),
+            ).fetchall()
+        return [{"id": r[0], "text": r[1], "due_ts": r[2], "recurring": r[3]} for r in rows]
+
+    def mark_fired(self, reminder_id: int, reschedule_to: float | None = None) -> None:
+        """Finalizes a one-off reminder, or pushes a recurring one's due_ts
+        forward and leaves it armed for its next occurrence."""
+        with self._lock:
+            if reschedule_to is not None:
+                self._conn.execute(
+                    "UPDATE reminders SET due_ts = ? WHERE id = ?", (reschedule_to, reminder_id)
+                )
+            else:
+                self._conn.execute("UPDATE reminders SET fired = 1 WHERE id = ?", (reminder_id,))
+            self._conn.commit()
+
+    def upcoming_reminders(self, limit: int = 10) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, text, due_ts, recurring FROM reminders "
+                "WHERE fired = 0 ORDER BY due_ts ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [{"id": r[0], "text": r[1], "due_ts": r[2], "recurring": r[3]} for r in rows]
+
+    def cancel_reminder(self, query: str) -> int:
+        """Delete unfired reminders containing any significant word of the
+        query — same substring-match approach as forget(). Returns count."""
+        words = [w for w in re.findall(r"[a-z0-9']+", query.lower()) if len(w) > 2]
+        if not words:
+            return 0
+        removed = 0
+        with self._lock:
+            rows = self._conn.execute("SELECT id, text FROM reminders WHERE fired = 0").fetchall()
+            for (rid, text) in rows:
+                if any(w in text.lower() for w in words):
+                    self._conn.execute("DELETE FROM reminders WHERE id = ?", (rid,))
+                    removed += 1
+            self._conn.commit()
+        return removed
+
+    # ── notes ────────────────────────────────────────────
+    def add_note(self, body: str, title: str | None = None) -> int:
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO notes (title, body, created_ts, updated_ts, tags) "
+                "VALUES (?, ?, ?, ?, NULL)",
+                (title, body.strip(), now, now),
+            )
+            self._conn.commit()
+            return cur.lastrowid
+
+    def list_notes(self, limit: int = 20) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, title, body, created_ts FROM notes ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [{"id": r[0], "title": r[1], "body": r[2], "created_ts": r[3]} for r in rows]
+
+    def delete_note(self, query: str) -> int:
+        words = [w for w in re.findall(r"[a-z0-9']+", query.lower()) if len(w) > 2]
+        if not words:
+            return 0
+        removed = 0
+        with self._lock:
+            rows = self._conn.execute("SELECT id, body FROM notes").fetchall()
+            for (nid, body) in rows:
+                if any(w in body.lower() for w in words):
+                    self._conn.execute("DELETE FROM notes WHERE id = ?", (nid,))
+                    removed += 1
+            self._conn.commit()
+        return removed
+
+    # ── to-do ────────────────────────────────────────────
+    def add_todo(self, text: str, due_ts: float | None = None) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO todos (text, done, created_ts, due_ts) VALUES (?, 0, ?, ?)",
+                (text.strip(), time.time(), due_ts),
+            )
+            self._conn.commit()
+            return cur.lastrowid
+
+    def list_todos(self, include_done: bool = False, limit: int = 20) -> list[dict]:
+        query = "SELECT id, text, done, due_ts FROM todos"
+        if not include_done:
+            query += " WHERE done = 0"
+        query += " ORDER BY id ASC LIMIT ?"
+        with self._lock:
+            rows = self._conn.execute(query, (limit,)).fetchall()
+        return [{"id": r[0], "text": r[1], "done": bool(r[2]), "due_ts": r[3]} for r in rows]
+
+    def mark_todo_done(self, query: str) -> int:
+        """Mark matching not-done todos as done by substring match. Returns count."""
+        words = [w for w in re.findall(r"[a-z0-9']+", query.lower()) if len(w) > 2]
+        if not words:
+            return 0
+        marked = 0
+        with self._lock:
+            rows = self._conn.execute("SELECT id, text FROM todos WHERE done = 0").fetchall()
+            for (tid, text) in rows:
+                if any(w in text.lower() for w in words):
+                    self._conn.execute("UPDATE todos SET done = 1 WHERE id = ?", (tid,))
+                    marked += 1
+            self._conn.commit()
+        return marked
 
 
 memory = Memory()
