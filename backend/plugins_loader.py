@@ -1,72 +1,69 @@
-"""Plugin architecture.
+"""Hot-loadable plugin system.
 
-A plugin is any folder inside /plugins containing a plugin.py that defines:
+A plugin is plugins/<name>/plugin.py exposing:
+    NAME      str
+    PATTERNS  list[str]  — regexes tested against the lowercase input
+    handle(match, text) -> str  — the spoken reply
 
-    NAME        = "my_plugin"
-    PATTERNS    = [r"regex with (capture) groups", ...]   # lowercase input
-    def handle(match, text) -> str:                       # spoken reply
-
-Plugins are sandbox-light: they run in-process, so only install ones you trust.
+Plugins run before built-in commands and the AI brain, so they can override anything.
+Reload at runtime:  POST /api/plugins/reload
 """
-from __future__ import annotations
-
 import importlib.util
-import logging
 import re
-from dataclasses import dataclass
+import sys
+import traceback
 from pathlib import Path
 
 from config.settings import settings
 
-log = logging.getLogger("jarvis.plugins")
-
-
-@dataclass
-class Plugin:
-    name: str
-    patterns: list[re.Pattern]
-    handler: object  # callable(match, text) -> str
-
 
 class PluginManager:
-    def __init__(self) -> None:
-        self.plugins: list[Plugin] = []
-        self.load_all()
+    def __init__(self, plugins_dir: Path = settings.plugins_dir):
+        self.dir = plugins_dir
+        self.plugins: list[dict] = []
+        self.errors: list[str] = []
+        self.load()
 
-    def load_all(self) -> None:
-        self.plugins.clear()
-        root: Path = settings.plugins_dir
-        if not root.exists():
+    def load(self) -> None:
+        self.plugins, self.errors = [], []
+        if not self.dir.exists():
             return
-        for folder in sorted(root.iterdir()):
-            entry = folder / "plugin.py"
-            if not entry.is_file():
+        for folder in sorted(self.dir.iterdir()):
+            plugin_file = folder / "plugin.py"
+            if not folder.is_dir() or not plugin_file.exists():
                 continue
+            mod_name = f"jarvis_plugin_{folder.name}"
             try:
-                spec = importlib.util.spec_from_file_location(f"jarvis_plugin_{folder.name}", entry)
-                mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-                spec.loader.exec_module(mod)  # type: ignore[union-attr]
-                patterns = [re.compile(p, re.IGNORECASE) for p in getattr(mod, "PATTERNS", [])]
-                handler = getattr(mod, "handle", None)
-                if patterns and callable(handler):
-                    self.plugins.append(Plugin(getattr(mod, "NAME", folder.name), patterns, handler))
-                    log.info("Loaded plugin: %s", folder.name)
-            except Exception as exc:
-                log.error("Failed to load plugin %s: %s", folder.name, exc)
+                spec = importlib.util.spec_from_file_location(mod_name, plugin_file)
+                module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+                sys.modules[mod_name] = module
+                spec.loader.exec_module(module)  # type: ignore[union-attr]
+                patterns = [re.compile(p, re.I) for p in getattr(module, "PATTERNS", [])]
+                self.plugins.append({
+                    "name": getattr(module, "NAME", folder.name),
+                    "patterns": patterns,
+                    "handle": module.handle,
+                })
+            except Exception:
+                self.errors.append(f"{folder.name}: {traceback.format_exc(limit=1)}")
 
     def try_handle(self, text: str) -> str | None:
+        low = text.lower().strip()
         for plugin in self.plugins:
-            for pattern in plugin.patterns:
-                m = pattern.search(text)
-                if m:
+            for pattern in plugin["patterns"]:
+                match = pattern.search(low)
+                if match:
                     try:
-                        return str(plugin.handler(m, text))
-                    except Exception as exc:
-                        return f"The {plugin.name} plugin hit an error: {exc}"
+                        reply = plugin["handle"](match, text)
+                        if reply:
+                            return str(reply)
+                    except Exception:
+                        return f"The {plugin['name']} plugin raised an error, {settings.user}."
         return None
 
-    def list_names(self) -> list[str]:
-        return [p.name for p in self.plugins]
+    def reload(self) -> list[str]:
+        self.load()
+        return [p["name"] for p in self.plugins]
 
 
-plugin_manager = PluginManager()
+plugins = PluginManager()

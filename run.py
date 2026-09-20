@@ -9,12 +9,19 @@ Usage:
     python run.py --no-browser # don't auto-open the browser
 """
 import argparse
+import sys
 import threading
 import time
 import webbrowser
 
-import uvicorn 
+import uvicorn
 
+if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass  # non-reconfigurable stream (e.g. piped without a TextIOWrapper)
 
 from config.settings import settings
 
@@ -41,7 +48,7 @@ def main() -> None:
      ██║███████║██████╔╝██║   ██║██║███████╗
 ██   ██║██╔══██║██╔══██╗╚██╗ ██╔╝██║╚════██║
 ╚█████╔╝██║  ██║██║  ██║ ╚████╔╝ ██║███████║
- ╚════╝ ╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝  ╚═╝╚══════╝
+ ╚════╝ ╚═╝  ╚═╝╚═╝  ╚═╝  ╚═══╝  ╚═╝╚══════╝ 
     """)
     print(f"  Interface  →  {url}")
     print(f"  AI mode    →  {'ONLINE (Claude API)' if settings.anthropic_api_key else 'OFFLINE (local fallback)'}")
