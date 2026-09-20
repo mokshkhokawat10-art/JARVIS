@@ -114,7 +114,7 @@ async def ws_chat(ws: WebSocket) -> None:
             result: dict = {}
             try:
                 async for token in brain.stream_reply(
-                    text, memory.recent_messages(), memory.facts_text(), result
+                    text, memory.recent_messages(), memory.relevant_facts_text(text), result
                 ):
                     full += token
                     await ws.send_json({"type": "token", "text": token})

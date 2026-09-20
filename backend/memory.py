@@ -101,5 +101,17 @@ class Memory:
         hits.sort(key=lambda x: -x[0])
         return [f for _, f in hits]
 
+    def relevant_facts_text(self, query: str, limit: int = 15) -> str:
+        """Facts to inject into the brain's prompt for this specific message.
+        Prefers facts relevant to the query (via search_facts) over the
+        unranked last-N facts_text() used, so a long-running user doesn't
+        lose older facts just because newer ones pushed them out of the
+        window. Falls back to the most recent facts when nothing matches
+        (e.g. small talk with no keyword overlap), so general conversation
+        still gets some personalization."""
+        hits = self.search_facts(query)[:limit]
+        facts = hits if hits else self.all_facts()[-limit:]
+        return "\n".join(f"- {f}" for f in facts)
+
 
 memory = Memory()
