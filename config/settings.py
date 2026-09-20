@@ -85,6 +85,12 @@ class Settings:
     allow_power: bool = _bool(os.getenv("JARVIS_ALLOW_POWER"), False)
     context_turns: int = _int(os.getenv("JARVIS_CONTEXT_TURNS"), 12)
 
+    # Smart home (Home Assistant)
+    ha_base_url: str = os.getenv("HA_BASE_URL", "").strip().rstrip("/")
+    ha_token: str = os.getenv("HA_TOKEN", "").strip()
+    allow_smarthome: bool = _bool(os.getenv("JARVIS_ALLOW_SMARTHOME"), False)
+    allow_locks: bool = _bool(os.getenv("JARVIS_ALLOW_LOCKS"), False)
+
     # Security / network access
     auth_token: str = AUTH_TOKEN
     tls_enabled: bool = _bool(os.getenv("JARVIS_TLS"), True)
