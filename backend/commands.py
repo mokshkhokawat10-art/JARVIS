@@ -4,6 +4,7 @@ Fast, deterministic commands that should never wait on an AI round-trip.
 Supports chaining: "take a screenshot and open youtube".
 Returns a spoken reply string, or None to fall through to the brain.
 """
+import logging
 import random
 import re
 from datetime import datetime
@@ -12,6 +13,8 @@ from backend import automation
 from backend.memory import memory
 from backend.system_monitor import spoken_status
 from config.settings import settings
+
+logger = logging.getLogger(__name__)
 
 CHAIN_SPLIT = re.compile(r"\s+(?:and then|then|after that|and)\s+", re.I)
 
@@ -106,6 +109,7 @@ def _match_single(text: str) -> str | None:
             try:
                 return handler(m)
             except Exception:
+                logger.exception("Command handler failed for %r", text)
                 return f"That command hit a snag, {settings.user}."
     return None
 

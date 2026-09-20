@@ -187,6 +187,8 @@
         if (streamEl) {
           streamEl.classList.remove('streaming');
           if (!streamText) streamBody.textContent = m.text;
+          const tagEl = streamEl.querySelector('.tag');
+          if (tagEl) tagEl.textContent = tagFor(m.source);
           if (shouldSpeak()) voice.endStream();
           streamEl = null; streamBody = null;
         } else {
@@ -209,7 +211,10 @@
   }
 
   function tagFor(src) {
-    return { ai: 'AI', offline: 'OFFLINE', command: 'CMD', plugin: 'PLUGIN' }[src] || 'SYS';
+    return {
+      ai: 'AI', offline: 'OFFLINE', command: 'CMD', plugin: 'PLUGIN',
+      'ai-partial-fallback': 'AI*',
+    }[src] || 'SYS';
   }
 
   function submit(text, fromVoice) {

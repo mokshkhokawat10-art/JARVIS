@@ -9,6 +9,7 @@ Routes
 """
 import asyncio
 import json
+import logging
 import random
 
 from fastapi import Depends, FastAPI
@@ -18,11 +19,14 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from backend import commands
 from backend.auth import authenticate_ws, require_token
 from backend.brain import brain
+from backend.logging_config import LOG_FILE
 from backend.memory import memory
 from backend.personality import STARTUP_LINES, format_line
 from backend.plugins_loader import plugins
 from backend.system_monitor import get_stats
 from config.settings import settings
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="J.A.R.V.I.S", version="2.0")
 
@@ -51,6 +55,8 @@ def health() -> dict:
         "online": settings.online,
         "model": settings.model if settings.online else None,
         "plugins": [p["name"] for p in plugins.plugins],
+        "plugin_errors": plugins.errors,
+        "log_file": str(LOG_FILE),
     }
 
 
@@ -105,21 +111,22 @@ async def ws_chat(ws: WebSocket) -> None:
             # 3) the brain — streamed
             await ws.send_json({"type": "start"})
             full = ""
+            result: dict = {}
             try:
                 async for token in brain.stream_reply(
-                    text, memory.recent_messages(), memory.facts_text()
+                    text, memory.recent_messages(), memory.facts_text(), result
                 ):
                     full += token
                     await ws.send_json({"type": "token", "text": token})
             except Exception:
-                pass
+                logger.exception("Brain streaming failed")
             if not full.strip():
                 full = f"Apologies, {settings.user} — I lost my train of thought. Try that once more."
             memory.add_message("assistant", full)
             await ws.send_json({
                 "type": "done",
                 "text": full,
-                "source": "ai" if settings.online else "offline",
+                "source": result.get("source", "offline"),
             })
     except WebSocketDisconnect:
         pass

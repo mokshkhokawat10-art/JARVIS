@@ -9,12 +9,15 @@ Plugins run before built-in commands and the AI brain, so they can override anyt
 Reload at runtime:  POST /api/plugins/reload
 """
 import importlib.util
+import logging
 import re
 import sys
 import traceback
 from pathlib import Path
 
 from config.settings import settings
+
+logger = logging.getLogger(__name__)
 
 
 class PluginManager:
@@ -45,6 +48,7 @@ class PluginManager:
                     "handle": module.handle,
                 })
             except Exception:
+                logger.exception("Failed to load plugin %r", folder.name)
                 self.errors.append(f"{folder.name}: {traceback.format_exc(limit=1)}")
 
     def try_handle(self, text: str) -> str | None:
@@ -58,6 +62,7 @@ class PluginManager:
                         if reply:
                             return str(reply)
                     except Exception:
+                        logger.exception("Plugin %r raised handling %r", plugin["name"], text)
                         return f"The {plugin['name']} plugin raised an error, {settings.user}."
         return None
 

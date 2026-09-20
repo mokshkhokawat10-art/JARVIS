@@ -24,6 +24,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
         pass  # non-reconfigurable stream (e.g. piped without a TextIOWrapper)
 
 from config.settings import settings
+from backend.logging_config import configure as configure_logging
 
 
 def open_browser(url: str, delay: float = 1.5) -> None:
@@ -35,6 +36,7 @@ def open_browser(url: str, delay: float = 1.5) -> None:
 
 
 def main() -> None:
+    configure_logging()
     parser = argparse.ArgumentParser(description="Boot J.A.R.V.I.S")
     parser.add_argument("--host", default=settings.host)
     parser.add_argument("--port", type=int, default=settings.port)

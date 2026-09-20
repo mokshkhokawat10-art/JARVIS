@@ -6,6 +6,7 @@ Offline mode → a small rule-based conversational engine, so JARVIS never goes
                silent without a key or a connection.
 """
 import json
+import logging
 import random
 import re
 from datetime import datetime
@@ -15,6 +16,8 @@ import httpx
 
 from backend.personality import system_prompt
 from config.settings import settings
+
+logger = logging.getLogger(__name__)
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
@@ -26,24 +29,37 @@ class Brain:
 
     # ── public API ───────────────────────────────────────
     async def stream_reply(
-        self, user_text: str, history: list[dict], facts: str
+        self, user_text: str, history: list[dict], facts: str, result: dict
     ) -> AsyncGenerator[str, None]:
-        """Yields reply text chunks. Falls back to offline mode on any failure."""
+        """Yields reply text chunks. Falls back to offline mode on any failure.
+
+        Populates result["source"] with what actually answered — "ai",
+        "offline", or "ai-partial-fallback" (Claude started replying, then
+        the connection dropped mid-stream) — so callers can report the real
+        outcome instead of just assuming settings.online means Claude
+        answered. `result` is a plain dict the caller owns per-call (not an
+        attribute on this shared singleton), so concurrent callers never
+        clobber each other's source.
+        """
         if settings.online:
             produced = False
             try:
                 async for chunk in self._stream_claude(user_text, history, facts):
                     produced = True
                     yield chunk
+                result["source"] = "ai"
                 return
             except Exception as exc:  # network / auth / quota — degrade gracefully
                 self.last_error = str(exc)
+                logger.exception("Claude stream failed (produced_output=%s)", produced)
                 if produced:
+                    result["source"] = "ai-partial-fallback"
                     yield " ... apologies, {u}, my uplink dropped mid-sentence.".format(
                         u=settings.user
                     )
                     return
         # Offline path
+        result["source"] = "offline"
         for chunk in self._chunk(self._respond_offline(user_text)):
             yield chunk
 

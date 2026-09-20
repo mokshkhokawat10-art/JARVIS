@@ -3,6 +3,7 @@
 Everything is best-effort and cross-platform where practical; failures return a
 polite spoken explanation instead of raising.
 """
+import logging
 import subprocess
 import time
 import urllib.parse
@@ -10,6 +11,8 @@ import webbrowser
 from pathlib import Path
 
 from config.settings import settings
+
+logger = logging.getLogger(__name__)
 
 # ── websites ─────────────────────────────────────────────
 SITES = {
@@ -75,6 +78,7 @@ def open_app(name: str) -> str:
             subprocess.Popen([target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return f"Opening {name}, {u}."
     except Exception:
+        logger.exception("Failed to open app %r", name)
         return f"I couldn't launch {name}, {u}. It may not be installed under that name."
 
 
@@ -134,6 +138,7 @@ def set_volume(percent: int) -> str:
             subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{percent}%"], check=True)
             return f"Volume set to {percent} percent."
     except Exception:
+        logger.exception("Failed to set volume to %s%%", percent)
         return f"I couldn't adjust the volume on this system, {u}."
 
 
@@ -163,6 +168,7 @@ def nudge_volume(direction: str) -> str:
         subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{sign}8%"], check=True)
         return f"Volume {direction}."
     except Exception:
+        logger.exception("Failed to nudge volume (%s)", direction)
         return "Volume control isn't available on this system."
 
 
@@ -179,6 +185,7 @@ def screenshot() -> str:
         img.save(path)
         return f"Screenshot captured and saved to the memory folder as {path.name}."
     except Exception:
+        logger.exception("Screenshot capture failed")
         return "I couldn't capture the screen on this system."
 
 
@@ -209,4 +216,5 @@ def power(action: str) -> str:
         subprocess.Popen(cmd, shell=True)
         return f"Executing {action}. Goodbye for now, {settings.user}."
     except Exception:
+        logger.exception("Power action %r failed", action)
         return f"The {action} command failed."
