@@ -2,10 +2,15 @@
 
 Routes
   WS  /ws                    chat pipeline: plugins → commands → streaming brain
-  WS  /telemetry             system stats pushed every 2 seconds
+  WS  /telemetry             system stats (+ smart-home snapshot) every 2 seconds
   POST /api/plugins/reload   hot-reload plugins/
   GET  /api/health           liveness + mode
-  /                          static holographic frontend
+  GET  /api/reminders        upcoming reminders (read-only; create/cancel via /ws chat)
+  GET  /api/notes            saved notes (read-only; create via /ws chat)
+  GET  /api/todos            to-do list (read-only; create/complete via /ws chat)
+  GET  /api/email/summary    unread count + latest senders (read-only; send via /ws chat)
+  GET  /api/calendar/agenda  today's + tomorrow's events (read-only)
+  /                          static UI
 """
 import asyncio
 import json
@@ -16,7 +21,7 @@ from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from backend import commands, scheduler
+from backend import calendar_feed, commands, email_client, scheduler, smarthome
 from backend.auth import authenticate_ws, require_token
 from backend.brain import brain
 from backend.logging_config import LOG_FILE
@@ -62,6 +67,7 @@ def health() -> dict:
         "plugins": [p["name"] for p in plugins.plugins],
         "plugin_errors": plugins.errors,
         "log_file": str(LOG_FILE),
+        "smarthome_configured": smarthome.configured(),
     }
 
 
@@ -69,6 +75,66 @@ def health() -> dict:
 def reload_plugins(_: None = Depends(require_token)) -> dict:
     names = plugins.reload()
     return {"ok": True, "plugins": names, "errors": plugins.errors}
+
+
+# ── read-only panel data ──────────────────────────────────
+# Every panel below is read-only over REST; creating/changing something
+# (a new reminder, marking a todo done, sending an email) goes through the
+# existing /ws chat pipeline instead of a parallel write API — that reuses
+# the already-tested plugin dispatch, including every safety gate, rather
+# than duplicating that logic here.
+
+@app.get("/api/reminders")
+def api_reminders(_: None = Depends(require_token)) -> dict:
+    return {"reminders": memory.upcoming_reminders(limit=20)}
+
+
+@app.get("/api/notes")
+def api_notes(_: None = Depends(require_token)) -> dict:
+    return {"notes": memory.list_notes(limit=20)}
+
+
+@app.get("/api/todos")
+def api_todos(_: None = Depends(require_token)) -> dict:
+    return {"todos": memory.list_todos(limit=30)}
+
+
+@app.get("/api/email/summary")
+def api_email_summary(_: None = Depends(require_token)) -> dict:
+    if not email_client.configured():
+        return {"configured": False}
+    try:
+        summary = email_client.unread_summary(limit=5)
+    except Exception as exc:
+        logger.exception("Email summary fetch failed")
+        return {"configured": True, "error": str(exc)}
+    return {"configured": True, **summary}
+
+
+@app.get("/api/calendar/agenda")
+def api_calendar_agenda(_: None = Depends(require_token)) -> dict:
+    if not calendar_feed.configured():
+        return {"configured": False}
+    import datetime as dt
+
+    def serialize(events):
+        return [
+            {"summary": e["summary"], "start": e["start"].isoformat(),
+             "end": e["end"].isoformat() if e["end"] else None}
+            for e in events
+        ]
+
+    try:
+        today = dt.datetime.now().date()
+        tomorrow = today + dt.timedelta(days=1)
+        return {
+            "configured": True,
+            "today": serialize(calendar_feed.events_on(today)),
+            "tomorrow": serialize(calendar_feed.events_on(tomorrow)),
+        }
+    except calendar_feed.CalendarError as exc:
+        logger.exception("Calendar agenda fetch failed")
+        return {"configured": True, "error": str(exc)}
 
 
 @app.websocket("/ws")
@@ -87,6 +153,9 @@ async def ws_chat(ws: WebSocket) -> None:
             "model": settings.model if settings.online else "offline fallback",
             "greeting": format_line(random.choice(STARTUP_LINES)),
         })
+        history = memory.recent_messages()
+        if history:
+            await ws.send_json({"type": "history", "messages": history})
         while True:
             raw = await ws.receive_text()
             try:
@@ -146,7 +215,17 @@ async def ws_telemetry(ws: WebSocket) -> None:
         return
     try:
         while True:
-            await ws.send_json({"type": "stats", **get_stats()})
+            payload = {"type": "stats", **get_stats()}
+            if smarthome.configured():
+                try:
+                    payload["smarthome"] = [
+                        {"entity_id": s["entity_id"], "state": s.get("state"),
+                         "friendly_name": (s.get("attributes") or {}).get("friendly_name") or s["entity_id"]}
+                        for s in smarthome.get_states()
+                    ]
+                except smarthome.HomeAssistantError:
+                    payload["smarthome"] = None  # unreachable this tick; cache may recover next poll
+            await ws.send_json(payload)
             await asyncio.sleep(2)
     except (WebSocketDisconnect, RuntimeError):
         pass

@@ -2,152 +2,216 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>J.A.R.V.I.S — Interface</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='none' stroke='%2335e0ff' stroke-width='6'/><circle cx='50' cy='50' r='16' fill='%2335e0ff'/></svg>">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>J.A.R.V.I.S — Control Surface</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='38' fill='none' stroke='%236fd6ff' stroke-width='7'/><circle cx='50' cy='50' r='14' fill='%236fd6ff'/></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/css/style.css">
 </head>
 <body data-state="idle">
 
-<!-- ambient layers -->
-<div class="bg-glow" aria-hidden="true"></div>
-<div class="bg-grid" aria-hidden="true"></div>
-<div class="scanlines" aria-hidden="true"></div>
-<div class="vignette" aria-hidden="true"></div>
+<div class="bg-ambient" aria-hidden="true"></div>
 
 <!-- ── boot sequence ─────────────────────────────────── -->
 <div id="boot" role="status">
   <div class="boot-inner">
     <div class="boot-ring"><span></span></div>
     <div class="boot-title">J.A.R.V.I.S</div>
-    <div class="boot-sub">JUST A RATHER VERY INTELLIGENT SYSTEM</div>
+    <div class="boot-sub">CONTROL SURFACE</div>
     <div id="bootLines" class="boot-lines" aria-live="polite"></div>
     <div class="boot-bar"><i id="bootFill"></i></div>
   </div>
 </div>
 
-<!-- ── header ────────────────────────────────────────── -->
-<header class="hud-header">
+<!-- ── top bar ───────────────────────────────────────── -->
+<header class="topbar">
   <div class="brand">
     <span class="brand-mark" aria-hidden="true"></span>
     <div class="brand-text">
-      <h1 class="glitch" data-text="J.A.R.V.I.S">J.A.R.V.I.S</h1>
-      <span class="brand-sub">MK-II HOLOGRAPHIC INTERFACE</span>
+      <h1>J.A.R.V.I.S</h1>
     </div>
+    <span class="brand-sub">CONTROL SURFACE</span>
   </div>
-  <div class="header-status" role="status">
-    <div class="chip" id="chipAI"><i class="led"></i><span>AI LINK</span></div>
+  <div class="status-cluster" role="status">
+    <div class="chip" id="chipAI"><i class="led"></i><span>AI</span></div>
     <div class="chip" id="chipMic"><i class="led"></i><span>MIC</span></div>
-    <div class="chip" id="chipNet"><i class="led"></i><span>UPLINK</span></div>
+    <div class="chip" id="chipNet"><i class="led"></i><span>LINK</span></div>
   </div>
-  <div class="clock">
-    <div id="clockTime">--:--:--</div>
-    <div id="clockDate">INITIALISING</div>
+  <div class="topbar-actions">
+    <button id="settingsBtn" class="icon-btn" title="Settings" aria-label="Open settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10.3 3.2c.4-1.6 2.9-1.6 3.3 0a1.7 1.7 0 0 0 2.6 1.1c1.4-.9 3 .7 2.1 2.1a1.7 1.7 0 0 0 1.1 2.6c1.6.4 1.6 2.9 0 3.3a1.7 1.7 0 0 0-1.1 2.6c.9 1.4-.7 3-2.1 2.1a1.7 1.7 0 0 0-2.6 1.1c-.4 1.6-2.9 1.6-3.3 0a1.7 1.7 0 0 0-2.6-1.1c-1.4.9-3-.7-2.1-2.1a1.7 1.7 0 0 0-1.1-2.6c-1.6-.4-1.6-2.9 0-3.3a1.7 1.7 0 0 0 1.1-2.6c-.9-1.4.7-3 2.1-2.1a1.7 1.7 0 0 0 2.6-1.1z"/><circle cx="12" cy="12" r="3.2"/></svg>
+    </button>
+    <div class="clock">
+      <div id="clockTime">--:--:--</div>
+      <div id="clockDate">INITIALISING</div>
+    </div>
   </div>
 </header>
 
-<!-- ── main ──────────────────────────────────────────── -->
-<main class="hud-main">
+<!-- ── workspace ─────────────────────────────────────── -->
+<div class="workspace">
 
-  <aside class="panel telemetry" aria-label="System telemetry">
-    <h2 class="panel-title"><span>SYSTEM TELEMETRY</span><i class="title-line"></i></h2>
+  <main class="stage-col">
+    <section class="reactor-stage" aria-label="Reactor core">
+      <canvas id="orbCanvas"></canvas>
+      <div class="reactor-readout">
+        <div id="stateLabel" class="state-label">STANDBY</div>
+        <div id="stageHint" class="stage-hint">Say "Jarvis…" or press Ctrl+J to arm the mic</div>
+      </div>
+    </section>
 
-    <div class="gauges">
-      <div class="gauge" id="gCpu">
-        <svg viewBox="0 0 120 120">
-          <circle class="gauge-track" cx="60" cy="60" r="50"/>
-          <circle class="gauge-fill" cx="60" cy="60" r="50"/>
-        </svg>
-        <div class="gauge-val">--<small>%</small></div>
-        <div class="gauge-label">CPU</div>
-      </div>
-      <div class="gauge" id="gRam">
-        <svg viewBox="0 0 120 120">
-          <circle class="gauge-track" cx="60" cy="60" r="50"/>
-          <circle class="gauge-fill" cx="60" cy="60" r="50"/>
-        </svg>
-        <div class="gauge-val">--<small>%</small></div>
-        <div class="gauge-label">MEMORY</div>
-      </div>
-      <div class="gauge" id="gDisk">
-        <svg viewBox="0 0 120 120">
-          <circle class="gauge-track" cx="60" cy="60" r="50"/>
-          <circle class="gauge-fill" cx="60" cy="60" r="50"/>
-        </svg>
-        <div class="gauge-val">--<small>%</small></div>
-        <div class="gauge-label">DISK</div>
-      </div>
-    </div>
+    <section class="comms" aria-label="Conversation">
+      <div id="chatLog" class="chat-log" aria-live="polite"></div>
+    </section>
 
-    <div class="tele-card">
-      <div class="tele-row"><span class="tele-key">NETWORK</span>
-        <span class="tele-val"><b id="netDown">0</b> KB/s ↓ &nbsp; <b id="netUp">0</b> KB/s ↑</span>
+    <footer class="dock">
+      <button id="voiceModeBtn" class="dock-btn" title="Voice mode — hands-free conversation (Ctrl+K)" aria-label="Open voice mode">
+        <svg viewBox="0 0 24 24"><path d="M3 12h2m3-5v10m4-14v18m4-14v10m3-5h2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <div class="input-wrap">
+        <input id="chatInput" placeholder="Type a command or ask anything…" autocomplete="off" spellcheck="false" aria-label="Message JARVIS">
+        <button id="sendBtn" aria-label="Send">SEND</button>
       </div>
-      <canvas id="netGraph" width="480" height="72"></canvas>
-    </div>
+      <button id="micBtn" class="dock-btn mic" title="Toggle microphone (Ctrl+J)" aria-label="Toggle microphone">
+        <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <div class="dock-hints">CTRL+J MIC &nbsp;·&nbsp; CTRL+K VOICE &nbsp;·&nbsp; / FOCUS &nbsp;·&nbsp; ESC STOP</div>
+    </footer>
+  </main>
 
-    <div class="tele-card tele-list">
-      <div class="tele-row"><span class="tele-key">BATTERY</span><span class="tele-val" id="battVal">—</span></div>
-      <div class="batt-bar"><i id="battFill"></i></div>
-      <div class="tele-row"><span class="tele-key">UPTIME</span><span class="tele-val" id="uptimeVal">—</span></div>
-      <div class="tele-row"><span class="tele-key">PROCESSES</span><span class="tele-val" id="procVal">—</span></div>
-      <div class="tele-row"><span class="tele-key">CORE TEMP</span><span class="tele-val" id="tempVal">—</span></div>
+  <aside class="side-panel" id="sidePanel" aria-label="Panels">
+    <nav class="tab-strip" role="tablist">
+      <button class="tab active" data-tab="telemetry" role="tab">TELEMETRY</button>
+      <button class="tab" data-tab="tasks" role="tab">TASKS</button>
+      <button class="tab" data-tab="home" role="tab">HOME</button>
+      <button class="tab" data-tab="mail" role="tab">MAIL</button>
+      <button class="tab" data-tab="calendar" role="tab">CALENDAR</button>
+    </nav>
+
+    <div class="tab-panels">
+      <!-- TELEMETRY -->
+      <section class="tab-panel active" data-panel="telemetry">
+        <div class="gauges">
+          <div class="gauge" id="gCpu">
+            <svg viewBox="0 0 120 120"><circle class="gauge-track" cx="60" cy="60" r="50"/><circle class="gauge-fill" cx="60" cy="60" r="50"/></svg>
+            <div class="gauge-val">--<small>%</small></div>
+            <div class="gauge-label">CPU</div>
+          </div>
+          <div class="gauge" id="gRam">
+            <svg viewBox="0 0 120 120"><circle class="gauge-track" cx="60" cy="60" r="50"/><circle class="gauge-fill" cx="60" cy="60" r="50"/></svg>
+            <div class="gauge-val">--<small>%</small></div>
+            <div class="gauge-label">MEMORY</div>
+          </div>
+          <div class="gauge" id="gDisk">
+            <svg viewBox="0 0 120 120"><circle class="gauge-track" cx="60" cy="60" r="50"/><circle class="gauge-fill" cx="60" cy="60" r="50"/></svg>
+            <div class="gauge-val">--<small>%</small></div>
+            <div class="gauge-label">DISK</div>
+          </div>
+        </div>
+        <div class="tele-card">
+          <div class="tele-row"><span class="tele-key">NETWORK</span>
+            <span class="tele-val"><b id="netDown">0</b> KB/s ↓ &nbsp; <b id="netUp">0</b> KB/s ↑</span>
+          </div>
+          <canvas id="netGraph" width="480" height="68"></canvas>
+        </div>
+        <div class="tele-card">
+          <div class="tele-row"><span class="tele-key">BATTERY</span><span class="tele-val" id="battVal">—</span></div>
+          <div class="batt-bar"><i id="battFill"></i></div>
+          <div class="tele-row"><span class="tele-key">UPTIME</span><span class="tele-val" id="uptimeVal">—</span></div>
+          <div class="tele-row"><span class="tele-key">PROCESSES</span><span class="tele-val" id="procVal">—</span></div>
+          <div class="tele-row"><span class="tele-key">CORE TEMP</span><span class="tele-val" id="tempVal">—</span></div>
+        </div>
+      </section>
+
+      <!-- TASKS: reminders + notes + todos -->
+      <section class="tab-panel" data-panel="tasks">
+        <div class="sec-title">REMINDERS</div>
+        <div id="remindersList"><div class="panel-empty">Loading…</div></div>
+        <div class="sec-title">TO-DO</div>
+        <div id="todosList"><div class="panel-empty">Loading…</div></div>
+        <div class="sec-title">NOTES</div>
+        <div id="notesList"><div class="panel-empty">Loading…</div></div>
+        <div class="panel-hint">Say "remind me to…", "add a todo…" or "add a note…" — this list refreshes automatically.</div>
+      </section>
+
+      <!-- HOME: Home Assistant tiles -->
+      <section class="tab-panel" data-panel="home">
+        <div id="homeContent"><div class="panel-empty">Loading…</div></div>
+      </section>
+
+      <!-- MAIL -->
+      <section class="tab-panel" data-panel="mail">
+        <div id="mailContent"><div class="panel-empty">Loading…</div></div>
+      </section>
+
+      <!-- CALENDAR -->
+      <section class="tab-panel" data-panel="calendar">
+        <div id="calendarContent"><div class="panel-empty">Loading…</div></div>
+      </section>
     </div>
   </aside>
 
-  <section class="stage" aria-label="Reactor core">
-    <div class="reticle" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-    <canvas id="orbCanvas"></canvas>
-    <div class="stage-readout">
-      <div id="stateLabel" class="state-label">STANDBY</div>
-      <div id="stageHint" class="stage-hint">Say “Jarvis…” — or press Ctrl+J to arm the mic</div>
+</div>
+
+<!-- mobile bottom tab bar (reveals the side panel as a sheet) -->
+<nav class="mobile-tabbar" id="mobileTabBar" aria-label="Panels">
+  <button data-tab="telemetry" class="active">TELEMETRY</button>
+  <button data-tab="tasks">TASKS</button>
+  <button data-tab="home">HOME</button>
+  <button data-tab="mail">MAIL</button>
+  <button data-tab="calendar">CAL</button>
+</nav>
+
+<!-- ── settings modal ─────────────────────────────────── -->
+<div class="modal-scrim" id="settingsScrim" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <h2 id="settingsTitle">SETTINGS</h2>
+      <button class="icon-btn" id="settingsClose" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 5l14 14M19 5L5 19" stroke-linecap="round"/></svg>
+      </button>
     </div>
-  </section>
-
-  <aside class="panel comms" aria-label="Conversation log">
-    <h2 class="panel-title"><span>COMMS LOG</span><i class="title-line"></i></h2>
-    <div id="chatLog" class="chat-log" aria-live="polite"></div>
-  </aside>
-
-</main>
-
-<!-- ── command dock ──────────────────────────────────── -->
-<footer class="dock">
-  <button id="voiceModeBtn" class="dock-btn" title="Voice mode — hands-free conversation (Ctrl+K)" aria-label="Open voice mode">
-    <svg viewBox="0 0 24 24"><path d="M3 12h2m3-5v10m4-14v18m4-14v10m3-5h2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-  </button>
-
-  <div class="input-wrap">
-    <span class="prompt-caret" aria-hidden="true">&gt;</span>
-    <input id="chatInput" placeholder="Type a command or ask anything…" autocomplete="off" spellcheck="false" aria-label="Message JARVIS">
-    <button id="sendBtn" aria-label="Send">TRANSMIT</button>
+    <div class="setting-row">
+      <div><div class="setting-label">Voice output</div><div class="setting-sub">Mute/unmute JARVIS's spoken replies</div></div>
+      <button class="toggle" id="toggleSpeak" role="switch" aria-label="Toggle voice output"><i></i></button>
+    </div>
+    <div class="setting-row">
+      <div><div class="setting-label">Wake words</div><div class="setting-sub" id="settingWakeWords">—</div></div>
+    </div>
+    <div class="setting-row">
+      <div><div class="setting-label">Brain</div><div class="setting-sub" id="settingBrain">—</div></div>
+    </div>
+    <div class="setting-row">
+      <div><div class="setting-label">Pairing</div><div class="setting-sub">This device is paired to JARVIS</div></div>
+      <button class="item-action" id="forgetDevice">FORGET</button>
+    </div>
+    <div class="setting-row">
+      <div><div class="setting-label">Connection log</div><div class="setting-sub" id="settingLogFile">—</div></div>
+    </div>
   </div>
-
-  <button id="micBtn" class="dock-btn mic" title="Toggle microphone (Ctrl+J)" aria-label="Toggle microphone">
-    <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-  </button>
-
-  <div class="dock-hints">CTRL+J MIC &nbsp;·&nbsp; CTRL+K VOICE MODE &nbsp;·&nbsp; / FOCUS &nbsp;·&nbsp; ESC STOP</div>
-</footer>
+</div>
 
 <!-- ── full-screen voice mode ────────────────────────── -->
-<div id="voiceMode" class="voice-mode" hidden>
+<div id="voiceMode" class="voice-mode" role="dialog" aria-modal="true" aria-label="Voice mode" hidden>
   <canvas id="voiceOrbCanvas"></canvas>
   <div class="vm-readout">
     <div class="vm-state" id="vmState">LISTENING</div>
     <div class="vm-caption" id="vmCaption"></div>
     <div class="vm-reply" id="vmReply"></div>
   </div>
-  <button id="vmClose" class="vm-close">✕&nbsp; EXIT VOICE MODE</button>
+  <button id="vmClose" class="vm-close">EXIT VOICE MODE</button>
 </div>
 
 <div id="toast" class="toast" hidden></div>
 
 <script src="/js/orb.js"></script>
 <script src="/js/voice.js"></script>
+<script src="/js/panels/tasks.js"></script>
+<script src="/js/panels/smarthome.js"></script>
+<script src="/js/panels/email.js"></script>
+<script src="/js/panels/calendar.js"></script>
 <script src="/js/app.js"></script>
 </body>
 </html>

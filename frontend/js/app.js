@@ -1,5 +1,6 @@
-/* app.js — mission control. Wires the orb, the voice engine, the chat
-   pipeline, telemetry widgets, the boot sequence and every hotkey together. */
+/* app.js — mission control. Wires the reactor, the voice engine, the
+   chat pipeline, telemetry, the side-panel tabs, settings and every
+   hotkey together. */
 (function () {
   'use strict';
 
@@ -17,11 +18,15 @@
     battVal: $('battVal'), battFill: $('battFill'),
     uptimeVal: $('uptimeVal'), procVal: $('procVal'), tempVal: $('tempVal'),
     toast: $('toast'),
+    sidePanel: $('sidePanel'), mobileTabBar: $('mobileTabBar'),
+    settingsBtn: $('settingsBtn'), settingsScrim: $('settingsScrim'), settingsClose: $('settingsClose'),
+    toggleSpeak: $('toggleSpeak'), settingWakeWords: $('settingWakeWords'),
+    settingBrain: $('settingBrain'), settingLogFile: $('settingLogFile'), forgetDevice: $('forgetDevice'),
   };
 
   const state = {
     config: { name: 'JARVIS', user: 'Sir', wake_words: ['jarvis'], online: false },
-    micOn: false, vmOpen: false, speakReplies: true, booted: false,
+    micOn: false, vmOpen: false, speakReplies: true, booted: false, logFile: null,
   };
 
   /* ── pairing token ──────────────────────────────────── */
@@ -43,6 +48,13 @@
     try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { return ''; }
   }
   const authToken = resolveToken();
+
+  async function apiGet(path) {
+    const res = await fetch(path, { headers: { Authorization: 'Bearer ' + authToken } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+  const api = { get: apiGet, submit: (text) => submit(text, false), toast: (m) => toast(m) };
 
   /* ── tiny synth SFX (no audio assets needed) ────────── */
   const sfx = (() => {
@@ -71,16 +83,31 @@
 
   /* ── orbs ───────────────────────────────────────────── */
   const orb = new Orb($('orbCanvas'), { scale: 0.8 });
-  const vmOrb = new Orb($('voiceOrbCanvas'), { scale: 0.6, particles: 140 });
+  const vmOrb = new Orb($('voiceOrbCanvas'), { scale: 0.6, particles: 90 });
   orb.start();
 
-  const STATE_LABELS = { idle: 'STANDBY', listening: 'LISTENING', thinking: 'PROCESSING', speaking: 'RESPONDING' };
+  const STATE_LABELS = {
+    idle: 'STANDBY', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING',
+    executing: 'EXECUTING', success: 'CONFIRMED', error: 'ERROR',
+  };
   function setUIState(s) {
     document.body.dataset.state = s;
     orb.setState(s); vmOrb.setState(s);
     els.stateLabel.textContent = STATE_LABELS[s] || 'STANDBY';
     els.vmState.textContent = els.stateLabel.textContent;
   }
+
+  // success/error are momentary — flash, then settle back.
+  let pulseTimer = null;
+  function pulseOutcome(ok) {
+    setUIState(ok ? 'success' : 'error');
+    clearTimeout(pulseTimer);
+    pulseTimer = setTimeout(() => setUIState(state.vmOpen ? 'listening' : 'idle'), 1100);
+  }
+  // Heuristic only (the plugin/command contract returns plain strings,
+  // not a structured ok/fail flag) — good enough for a brief visual cue.
+  const FAILURE_HINTS = /couldn.?t|can.?t\b|cannot\b|isn.?t configured|isn.?t connected|locked, as a safety measure|hit a snag|no draft|expired|don.?t have|no matching|not found|unauthorized/i;
+  function looksLikeFailure(text) { return FAILURE_HINTS.test(text); }
 
   // synthetic amplitude while the TTS voice is talking
   let speakAnim = null;
@@ -136,6 +163,9 @@
   /* ── chat websocket ─────────────────────────────────── */
   let ws = null, streamEl = null, streamBody = null, streamText = '';
   const wsUrl = (path) => (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path;
+  let chatReadyResolve, telemetryReadyResolve;
+  const chatReady = new Promise((r) => { chatReadyResolve = r; });
+  const telemetryReady = new Promise((r) => { telemetryReadyResolve = r; });
 
   function connectChat() {
     ws = new WebSocket(wsUrl('/ws'));
@@ -157,13 +187,30 @@
         state.config = m;
         voice.configure({ wakeWords: m.wake_words });
         chip(els.chipAI, m.online ? 'on' : 'warn');
-        els.chipAI.querySelector('span').textContent = m.online ? 'AI LINK' : 'AI OFFLINE';
+        els.chipAI.querySelector('span').textContent = m.online ? 'AI' : 'OFF';
         els.chipAI.title = 'Brain: ' + m.model;
         setHint();
         if (first && m.greeting) {
           addMsg('ai', m.greeting, m.online ? 'AI' : 'OFFLINE');
           if (shouldSpeak()) voice.speak(m.greeting);
         }
+        chatReadyResolve();
+        healthPromise.then((h) => {
+          if (!h) return;
+          state.logFile = h.log_file;
+          Panels.smarthome.setConfigured(h.smarthome_configured);
+        });
+        refreshAllPanels();
+        break;
+      }
+      case 'history': {
+        // Replayed once per connection (including reconnects) — clear
+        // first so a reconnect never duplicates what's already shown.
+        els.chatLog.innerHTML = '';
+        for (const msg of m.messages) {
+          addMsg(msg.role === 'user' ? 'user' : 'ai', msg.content, msg.role === 'user' ? 'TYPED' : undefined, false, true);
+        }
+        scrollLog();
         break;
       }
       case 'start': {
@@ -184,6 +231,7 @@
         break;
       }
       case 'done': {
+        const acted = m.source === 'plugin' || m.source === 'command';
         if (streamEl) {
           streamEl.classList.remove('streaming');
           if (!streamText) streamBody.textContent = m.text;
@@ -192,11 +240,16 @@
           if (shouldSpeak()) voice.endStream();
           streamEl = null; streamBody = null;
         } else {
-          addMsg('ai', m.text, tagFor(m.source));
+          addMsg('ai', m.text, tagFor(m.source), false, false, acted ? !looksLikeFailure(m.text) : null);
           if (state.vmOpen) els.vmReply.textContent = m.text;
           if (shouldSpeak()) voice.speak(m.text);
         }
-        if (!shouldSpeak()) setUIState(state.vmOpen ? 'listening' : 'idle');
+        if (acted) {
+          pulseOutcome(!looksLikeFailure(m.text));
+          refreshAllPanels();
+        } else if (!shouldSpeak()) {
+          setUIState(state.vmOpen ? 'listening' : 'idle');
+        }
         sfx.done();
         scrollLog();
         break;
@@ -204,15 +257,17 @@
       case 'error': {
         addMsg('ai', m.text || 'Subsystem error.', 'SYS');
         sfx.err();
-        setUIState('idle');
+        pulseOutcome(false);
         break;
       }
       case 'notify': {
         // An unprompted push (e.g. a reminder firing) — not a reply to
         // anything we asked, so it never touches streamEl/streaming state.
-        addMsg('ai', m.text, m.kind === 'reminder' ? 'REMINDER' : 'NOTICE');
+        const el = addMsg('ai', m.text, m.kind === 'reminder' ? 'REMINDER' : 'NOTICE');
+        el.classList.add('notify');
         sfx.wake();
         scrollLog();
+        refreshAllPanels();
         break;
       }
     }
@@ -233,7 +288,7 @@
     if (state.vmOpen) { els.vmCaption.textContent = text; els.vmReply.textContent = ''; }
     if (ws && ws.readyState === 1) {
       ws.send(JSON.stringify({ text }));
-      setUIState('thinking');
+      setUIState('executing');
     } else {
       addMsg('ai', 'Uplink is down — reconnecting. Give me a second and try again.', 'SYS');
       sfx.err();
@@ -249,19 +304,21 @@
     const d = new Date();
     return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
   }
-  function addMsg(role, text, tag, streaming) {
+  function addMsg(role, text, tag, streaming, quiet, outcome) {
     const el = document.createElement('div');
-    el.className = 'msg ' + role + (streaming ? ' streaming' : '');
+    let cls = 'msg ' + role + (streaming ? ' streaming' : '');
+    el.className = cls;
     const who = role === 'user' ? (state.config.user || 'YOU').toUpperCase() : (state.config.name || 'JARVIS');
+    const tagCls = outcome === true ? ' tag-ok' : outcome === false ? ' tag-err' : '';
     el.innerHTML =
       '<div class="meta"><span class="who">' + esc(who) + '</span>' +
       '<span class="time">' + stamp() + '</span>' +
-      (tag ? '<span class="tag">' + esc(tag) + '</span>' : '') + '</div>' +
+      (tag ? '<span class="tag' + tagCls + '">' + esc(tag) + '</span>' : '') + '</div>' +
       '<div class="body"></div>';
     el.querySelector('.body').textContent = text;
     els.chatLog.appendChild(el);
     while (els.chatLog.children.length > 120) els.chatLog.removeChild(els.chatLog.firstChild);
-    scrollLog();
+    if (!quiet) scrollLog();
     return el;
   }
   function scrollLog() { els.chatLog.scrollTop = els.chatLog.scrollHeight; }
@@ -281,9 +338,52 @@
   function setHint() {
     const w = (state.config.wake_words && state.config.wake_words[0]) || 'jarvis';
     els.stageHint.textContent = state.micOn
-      ? 'Say \u201C' + w + '\u2026\u201D \u2014 or talk over me to interrupt'
-      : 'Press Ctrl+J to arm the mic \u00B7 Ctrl+K for voice mode \u00B7 or just type below';
+      ? 'Say “' + w + '…” — or talk over me to interrupt'
+      : 'Press Ctrl+J to arm the mic · Ctrl+K for voice mode · or just type below';
   }
+
+  /* ── side-panel tabs ────────────────────────────────── */
+  function activateTab(name) {
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.querySelectorAll('.mobile-tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === name));
+    els.sidePanel.classList.add('open');
+  }
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => activateTab(b.dataset.tab)));
+  document.querySelectorAll('.mobile-tabbar button').forEach((b) => b.addEventListener('click', () => {
+    if (els.sidePanel.classList.contains('open') && b.classList.contains('active')) {
+      els.sidePanel.classList.remove('open');
+    } else {
+      activateTab(b.dataset.tab);
+    }
+  }));
+
+  function refreshAllPanels() {
+    Panels.tasks.refresh(api);
+    Panels.email.refresh(api);
+    Panels.calendar.refresh(api);
+    // Panels.smarthome is driven by the /telemetry push, not a REST refresh.
+  }
+
+  /* ── settings modal ─────────────────────────────────── */
+  els.settingsBtn.addEventListener('click', () => {
+    els.settingsScrim.hidden = false;
+    els.toggleSpeak.classList.toggle('on', state.speakReplies);
+    els.settingWakeWords.textContent = (state.config.wake_words || []).join(', ') || '—';
+    els.settingBrain.textContent = state.config.online ? state.config.model : 'Offline fallback';
+    els.settingLogFile.textContent = state.logFile || '—';
+  });
+  els.settingsClose.addEventListener('click', () => { els.settingsScrim.hidden = true; });
+  els.settingsScrim.addEventListener('click', (e) => { if (e.target === els.settingsScrim) els.settingsScrim.hidden = true; });
+  els.toggleSpeak.addEventListener('click', () => {
+    state.speakReplies = !state.speakReplies;
+    els.toggleSpeak.classList.toggle('on', state.speakReplies);
+    if (!state.speakReplies) voice.cancelSpeech();
+  });
+  els.forgetDevice.addEventListener('click', () => {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+    location.reload();
+  });
 
   /* ── telemetry ──────────────────────────────────────── */
   const CIRC = 2 * Math.PI * 50;
@@ -306,7 +406,9 @@
     g.classList.toggle('crit', pct >= 90);
   }
 
+  let telemetrySeen = false;
   function renderTelemetry(s) {
+    if (!telemetrySeen) { telemetrySeen = true; telemetryReadyResolve(); }
     gauge('gCpu', s.cpu || 0);
     gauge('gRam', s.ram ? s.ram.percent : 0);
     gauge('gDisk', s.disk ? s.disk.percent : 0);
@@ -319,15 +421,17 @@
       drawNet();
     }
     if (s.battery) {
-      els.battVal.textContent = s.battery.percent + '%' + (s.battery.plugged ? ' \u26A1' : '');
+      els.battVal.textContent = s.battery.percent + '%' + (s.battery.plugged ? ' ⚡' : '');
       els.battFill.style.width = s.battery.percent + '%';
     } else {
       els.battVal.textContent = 'AC POWER';
       els.battFill.style.width = '100%';
     }
     els.uptimeVal.textContent = fmtUptime(s.uptime_s || 0);
-    els.procVal.textContent = s.procs != null ? s.procs : '\u2014';
-    els.tempVal.textContent = s.temp_c != null ? s.temp_c + '\u00B0C' : '\u2014';
+    els.procVal.textContent = s.procs != null ? s.procs : '—';
+    els.tempVal.textContent = s.temp_c != null ? s.temp_c + '°C' : '—';
+
+    if ('smarthome' in s) Panels.smarthome.render(s.smarthome, api);
   }
 
   function fmtRate(kbps) {
@@ -352,14 +456,11 @@
         i ? c.lineTo(x, y) : c.moveTo(x, y);
       });
       c.strokeStyle = color;
-      c.lineWidth = 2;
-      c.shadowColor = color;
-      c.shadowBlur = 6;
+      c.lineWidth = 1.6;
       c.stroke();
-      c.shadowBlur = 0;
     };
-    line(netHist.down, 'rgba(53,224,255,.9)');
-    line(netHist.up, 'rgba(77,255,195,.75)');
+    line(netHist.down, 'rgba(111,214,255,.85)');
+    line(netHist.up, 'rgba(87,217,174,.7)');
   }
 
   /* ── clock ──────────────────────────────────────────── */
@@ -374,33 +475,45 @@
   }
   setInterval(tickClock, 1000); tickClock();
 
-  /* ── boot sequence ──────────────────────────────────── */
-  const BOOT_LINES = [
-    '> KERNEL ............................ ONLINE',
-    '> NEURAL LATTICE .................... CALIBRATED',
-    '> SENSOR ARRAY ...................... SYNCED',
-    '> AUDIO SUBSYSTEM ................... ARMED',
-    '> UPLINK HANDSHAKE .................. ESTABLISHED',
-    '> HOLOGRAPHIC PROJECTORS ............ READY',
-    '> ALL SYSTEMS ....................... NOMINAL',
+  /* ── connection-aware boot sequence ──────────────────── */
+  // Each line reflects a real check, not a fixed animation — the boot
+  // overlay tells the truth about what's actually connected.
+  const healthPromise = apiGet('/api/health').catch(() => null);
+  function withTimeout(promise, ms) {
+    return Promise.race([
+      promise.then(() => true),
+      new Promise((r) => setTimeout(() => r(false), ms)),
+    ]);
+  }
+  const BOOT_STEPS = [
+    { label: 'SYSTEM HEALTH', check: () => withTimeout(healthPromise, 4000) },
+    { label: 'CHAT UPLINK', check: () => withTimeout(chatReady, 5000) },
+    { label: 'TELEMETRY UPLINK', check: () => withTimeout(telemetryReady, 5000) },
+    { label: 'AUDIO SUBSYSTEM', check: () => Promise.resolve(voice.supported) },
   ];
-  async function runBoot() {
-    for (let i = 0; i < BOOT_LINES.length; i++) {
-      const div = document.createElement('div');
-      els.bootLines.appendChild(div);
-      const line = BOOT_LINES[i];
-      for (let j = 0; j <= line.length; j += 3) {
-        div.textContent = line.slice(0, j);
-        await sleep(8);
-      }
-      div.textContent = line;
-      div.classList.add('ok');
-      els.bootFill.style.width = Math.round(((i + 1) / BOOT_LINES.length) * 100) + '%';
-      await sleep(60);
+  async function typeLine(text) {
+    const div = document.createElement('div');
+    els.bootLines.appendChild(div);
+    for (let j = 0; j <= text.length; j += 4) {
+      div.textContent = text.slice(0, j);
+      await sleep(6);
     }
-    await sleep(420);
+    div.textContent = text;
+    return div;
+  }
+  async function runBoot() {
+    for (let i = 0; i < BOOT_STEPS.length; i++) {
+      const step = BOOT_STEPS[i];
+      const div = await typeLine('> ' + step.label + ' …');
+      const ok = await step.check();
+      div.textContent = '> ' + step.label + ' … ' + (ok ? 'OK' : 'DEGRADED');
+      div.classList.add(ok ? 'ok' : 'fail');
+      els.bootFill.style.width = Math.round(((i + 1) / BOOT_STEPS.length) * 100) + '%';
+      await sleep(90);
+    }
+    await sleep(320);
     els.boot.classList.add('done');
-    setTimeout(() => els.boot.remove(), 900);
+    setTimeout(() => els.boot.remove(), 700);
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -431,6 +544,7 @@
     vmOrb.start();
     voice.setAlwaysOn(true);
     setUIState('listening');
+    els.vmClose.focus();
   }
 
   function closeVoiceMode() {
@@ -440,6 +554,7 @@
     voice.cancelSpeech();
     vmOrb.stop();
     setUIState('idle');
+    els.voiceModeBtn.focus();
   }
 
   /* ── inputs & hotkeys ───────────────────────────────── */
@@ -450,11 +565,6 @@
   els.micBtn.addEventListener('click', toggleMic);
   els.voiceModeBtn.addEventListener('click', () => (state.vmOpen ? closeVoiceMode() : openVoiceMode()));
   els.vmClose.addEventListener('click', closeVoiceMode);
-  els.stateLabel.parentElement.addEventListener('click', () => {
-    state.speakReplies = !state.speakReplies;
-    if (!state.speakReplies) voice.cancelSpeech();
-    toast(state.speakReplies ? 'VOICE OUTPUT ON' : 'VOICE OUTPUT MUTED');
-  });
 
   window.addEventListener('keydown', (e) => {
     const typing = document.activeElement === els.chatInput;
@@ -464,8 +574,11 @@
       state.vmOpen ? closeVoiceMode() : openVoiceMode();
     } else if (e.key === '/' && !typing) { e.preventDefault(); els.chatInput.focus(); }
     else if (e.key === 'Escape') {
-      voice.cancelSpeech();
-      if (state.vmOpen) closeVoiceMode(); else setUIState('idle');
+      if (state.vmOpen) { voice.cancelSpeech(); closeVoiceMode(); }
+      else if (!els.settingsScrim.hidden) { els.settingsScrim.hidden = true; }
+      else if (els.sidePanel.classList.contains('open') && getComputedStyle(els.mobileTabBar).display !== 'none') {
+        els.sidePanel.classList.remove('open');
+      } else { voice.cancelSpeech(); setUIState('idle'); }
     }
   });
   window.addEventListener('pointerdown', sfx.unlock, { once: true });
